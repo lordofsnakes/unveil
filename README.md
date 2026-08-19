@@ -34,6 +34,9 @@ PLATFORM_WALLET_ADDRESS=
 PLATFORM_PRIVATE_KEY=
 CUSTODIAL_KEY_ENCRYPTION_SECRET=
 TEMPO_RPC_URL=
+SUI_TESTNET_RPC_URL=https://fullnode.testnet.sui.io:443
+SUI_TESTNET_TREASURY_ADDRESS=
+SUI_TESTNET_MIST_PER_USD=1000000
 NEXT_PUBLIC_VEIL_TOKEN_ADDRESS=
 ELEVENLABS_API_KEY=
 ELEVENLABS_AGENT_ID=
@@ -71,6 +74,10 @@ npm run new-post
   `public/elevenlabs-worklets` to avoid mobile/CSP loading issues.
 - Auto-blur upload flows can use mocked sensitive regions for faster demos.
 - Testnet/demo keys only. Do not commit real secrets.
+- Sui checkout is testnet-only. Set `SUI_TESTNET_TREASURY_ADDRESS` to a Sui
+  testnet address you control. The default test rate is 1,000,000 MIST per USD
+  of post price; the server verifies each transaction on Sui testnet before it
+  releases private media. Fund the connected wallet at https://faucet.sui.io/.
 
 ## Documentation
 

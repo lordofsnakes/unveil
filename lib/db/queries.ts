@@ -311,6 +311,14 @@ export async function hasUnlocked(fanId: string, postId: string) {
   return !!row;
 }
 
+export async function hasUsedUnlockPaymentProof(paymentTxHash: string) {
+  const row = await getDb().query.loyaltyLedger.findFirst({
+    where: eq(loyaltyLedger.txHash, paymentTxHash),
+    columns: { id: true },
+  });
+  return !!row;
+}
+
 export async function getFullPostUnlockOwnership(
   fanId: string,
   postIds: string[],

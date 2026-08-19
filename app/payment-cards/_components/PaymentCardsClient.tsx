@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useState } from "react";
+import dynamic from "next/dynamic";
 import { useRouter } from "next/navigation";
 import {
   AlertTriangle,
@@ -15,6 +16,10 @@ import { BottomNav } from "@/components/BottomNav";
 import { EmptyState as AppEmptyState } from "@/components/EmptyState";
 import { Button } from "@/components/ui/Button";
 import { useAppAuth } from "@/components/useAppAuth";
+
+const SuiWalletCard = dynamic(() => import("@/components/SuiWalletCard"), {
+  ssr: false,
+});
 
 type Account = {
   userId: string;
@@ -358,6 +363,8 @@ export default function PaymentCardsPage() {
                 </Button>
               )}
             </section>
+
+            <SuiWalletCard />
 
             <section className="px-[18px] py-7">
               <div className="flex items-center justify-between">

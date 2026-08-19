@@ -1,8 +1,13 @@
 "use client";
 
+import dynamic from "next/dynamic";
 import { Lock } from "lucide-react";
 import { formatUsd } from "@/lib/constants";
 import { useUnlock } from "./useUnlock";
+
+const SuiUnlockButton = dynamic(() => import("./SuiUnlockButton"), {
+  ssr: false,
+});
 
 export function UnlockButton({
   postId,
@@ -56,6 +61,8 @@ export function UnlockButton({
           Tap to unlock and reveal
         </p>
       )}
+
+      <SuiUnlockButton postId={postId} onUnlock={onUnlock} />
     </div>
   );
 }

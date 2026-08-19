@@ -1,0 +1,153 @@
+"use client";
+
+import { useEffect, useState } from "react";
+import { useRouter } from "next/navigation";
+import { useCurrentAccount } from "@mysten/dapp-kit-react";
+import { ConnectButton } from "@mysten/dapp-kit-react/ui";
+import { Transaction } from "@mysten/sui/transactions";
+import { Waves } from "lucide-react";
+import { suiDAppKit } from "@/lib/sui-client";
+import { useAppAuth } from "./useAppAuth";
+
+type CheckoutConfig = {
+  enabled: boolean;
+  network: "testnet";
+  amountMist: string;
+  amountSui: string;
+  treasuryAddress: string | null;
+  faucetUrl: string;
+};
+
+export default function SuiUnlockButton({
+  postId,
+  onUnlock,
+}: {
+  postId: string;
+  onUnlock: (signedUrl: string, settlementMs: number) => void;
+}) {
+  const router = useRouter();
+  const { isLoaded, isSignedIn } = useAppAuth();
+  const account = useCurrentAccount({ dAppKit: suiDAppKit });
+  const [config, setConfig] = useState<CheckoutConfig | null>(null);
+  const [pending, setPending] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  useEffect(() => {
+    const controller = new AbortController();
+    void fetch(`/api/sui/unlock?postId=${encodeURIComponent(postId)}`, {
+      cache: "no-store",
+      signal: controller.signal,
+    })
+      .then(async (response) => {
+        if (!response.ok) return null;
+        return (await response.json()) as CheckoutConfig;
+      })
+      .then((nextConfig) => setConfig(nextConfig))
+      .catch((fetchError: unknown) => {
+        if (!(fetchError instanceof DOMException && fetchError.name === "AbortError")) {
+          console.error("[sui-unlock] config failed:", fetchError);
+        }
+      });
+    return () => controller.abort();
+  }, [postId]);
+
+  if (!config?.enabled || !config.treasuryAddress) return null;
+
+  async function payWithSui() {
+    if (!isLoaded || pending) return;
+    if (!isSignedIn) {
+      router.push("/sign-in");
+      return;
+    }
+    if (!account || !config?.enabled || !config.treasuryAddress) return;
+
+    setPending(true);
+    setError(null);
+    const settlementStartedAt = Date.now();
+
+    try {
+      const transaction = new Transaction();
+      transaction.transferObjects(
+        [transaction.coin({ balance: BigInt(config.amountMist) })],
+        config.treasuryAddress,
+      );
+
+      const result = await suiDAppKit.signAndExecuteTransaction({
+        transaction,
+        network: "testnet",
+      });
+      if (result.FailedTransaction) {
+        throw new Error(
+          result.FailedTransaction.status.error?.message ??
+            "The testnet transaction failed",
+        );
+      }
+
+      const response = await fetch("/api/sui/unlock", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          postId,
+          paymentTxDigest: result.Transaction.digest,
+          walletAddress: account.address,
+          settlementStartedAt,
+        }),
+      });
+      const body = (await response.json().catch(() => ({}))) as {
+        error?: string;
+        signedUrl?: string;
+        settlementMs?: number;
+      };
+      if (!response.ok || !body.signedUrl) {
+        throw new Error(body.error ?? "Sui testnet unlock failed");
+      }
+
+      onUnlock(body.signedUrl, body.settlementMs ?? 0);
+    } catch (paymentError) {
+      console.error("[sui-unlock] failed:", paymentError);
+      setError(
+        paymentError instanceof Error
+          ? paymentError.message
+          : "Sui testnet unlock failed",
+      );
+    } finally {
+      setPending(false);
+    }
+  }
+
+  return (
+    <div className="flex w-full flex-col items-center gap-2">
+      <div className="flex w-full items-center gap-2 px-8" aria-hidden>
+        <span className="h-px flex-1 bg-white/20" />
+        <span className="text-[10px] font-bold uppercase tracking-[0.16em] text-white/60">
+          or testnet
+        </span>
+        <span className="h-px flex-1 bg-white/20" />
+      </div>
+
+      {account ? (
+        <button
+          type="button"
+          onClick={payWithSui}
+          disabled={pending}
+          className="flex h-10 min-w-[188px] items-center justify-center gap-2 rounded-pill border border-cyan-300/45 bg-cyan-950/65 px-5 text-[13px] font-semibold text-cyan-50 backdrop-blur transition-transform active:scale-[0.96] disabled:opacity-60"
+        >
+          {pending ? (
+            <span
+              aria-hidden
+              className="size-[15px] rounded-full border-2 border-cyan-100/35 border-t-cyan-50"
+              style={{ animation: "vspin 0.7s linear infinite" }}
+            />
+          ) : (
+            <Waves size={16} />
+          )}
+          {pending ? "Verifying on testnet…" : `${config.amountSui} SUI`}
+        </button>
+      ) : (
+        <ConnectButton instance={suiDAppKit}>Connect Sui wallet</ConnectButton>
+      )}
+
+      {error && <p className="text-danger max-w-[260px] text-center text-xs">{error}</p>}
+    </div>
+  );
+}
