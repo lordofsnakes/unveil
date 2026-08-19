@@ -5,6 +5,11 @@ import { useCurrentAccount } from "@mysten/dapp-kit-react";
 import { ConnectButton } from "@mysten/dapp-kit-react/ui";
 import { ExternalLink, Waves } from "lucide-react";
 import { suiDAppKit, suiTestnetClient } from "@/lib/sui-client";
+import {
+  readLastSuiReceipt,
+  SUI_RECEIPT_EVENT,
+  type SuiPaymentReceipt,
+} from "@/lib/sui-receipts";
 
 function compactAddress(address: string) {
   return `${address.slice(0, 8)}…${address.slice(-6)}`;
@@ -19,6 +24,16 @@ function formatSui(balance: string | null) {
 export default function SuiWalletCard() {
   const account = useCurrentAccount({ dAppKit: suiDAppKit });
   const [balance, setBalance] = useState<string | null>(null);
+  const [lastReceipt, setLastReceipt] = useState<SuiPaymentReceipt | null>(null);
+
+  useEffect(() => {
+    setLastReceipt(readLastSuiReceipt());
+    const updateReceipt = (event: Event) => {
+      setLastReceipt((event as CustomEvent<SuiPaymentReceipt>).detail);
+    };
+    window.addEventListener(SUI_RECEIPT_EVENT, updateReceipt);
+    return () => window.removeEventListener(SUI_RECEIPT_EVENT, updateReceipt);
+  }, []);
 
   useEffect(() => {
     if (!account) {
@@ -87,6 +102,18 @@ export default function SuiWalletCard() {
         Get testnet SUI
         <ExternalLink size={13} />
       </a>
+
+      {lastReceipt && (
+        <a
+          href={lastReceipt.explorerUrl}
+          target="_blank"
+          rel="noreferrer"
+          className="text-muted hover:text-text ml-4 mt-3 inline-flex items-center gap-1.5 text-[12px] font-semibold"
+        >
+          Last payment receipt
+          <ExternalLink size={13} />
+        </a>
+      )}
     </section>
   );
 }

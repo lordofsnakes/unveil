@@ -5,8 +5,15 @@ import { useRouter } from "next/navigation";
 import { useCurrentAccount } from "@mysten/dapp-kit-react";
 import { ConnectButton } from "@mysten/dapp-kit-react/ui";
 import { Transaction } from "@mysten/sui/transactions";
-import { Waves } from "lucide-react";
+import { ExternalLink, RotateCcw, Waves } from "lucide-react";
 import { suiDAppKit } from "@/lib/sui-client";
+import {
+  clearPendingSuiPayment,
+  readPendingSuiPayment,
+  saveLastSuiReceipt,
+  savePendingSuiPayment,
+  type SuiPendingPayment,
+} from "@/lib/sui-receipts";
 import { useAppAuth } from "./useAppAuth";
 
 type CheckoutConfig = {
@@ -31,6 +38,8 @@ export default function SuiUnlockButton({
   const [config, setConfig] = useState<CheckoutConfig | null>(null);
   const [pending, setPending] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [submittedPayment, setSubmittedPayment] =
+    useState<SuiPendingPayment | null>(null);
 
   useEffect(() => {
     const controller = new AbortController();
@@ -51,7 +60,63 @@ export default function SuiUnlockButton({
     return () => controller.abort();
   }, [postId]);
 
-  if (!config?.enabled || !config.treasuryAddress) return null;
+  useEffect(() => {
+    setSubmittedPayment(readPendingSuiPayment(postId));
+  }, [postId]);
+
+  const checkoutConfig = config?.enabled && config.treasuryAddress ? config : null;
+  if (!checkoutConfig && !submittedPayment) return null;
+
+  async function verifyPayment(payment: SuiPendingPayment) {
+    const response = await fetch("/api/sui/unlock", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        postId: payment.postId,
+        paymentTxDigest: payment.digest,
+        walletAddress: payment.walletAddress,
+        settlementStartedAt: payment.settlementStartedAt,
+      }),
+    });
+    const body = (await response.json().catch(() => ({}))) as {
+      error?: string;
+      signedUrl?: string;
+      settlementMs?: number;
+      explorerUrl?: string;
+    };
+    if (!response.ok || !body.signedUrl) {
+      throw new Error(body.error ?? "Testnet unlock verification failed");
+    }
+
+    const explorerUrl =
+      body.explorerUrl ?? `https://suiscan.xyz/testnet/tx/${payment.digest}`;
+    clearPendingSuiPayment(postId);
+    setSubmittedPayment(null);
+    saveLastSuiReceipt({ ...payment, explorerUrl, verifiedAt: Date.now() });
+    onUnlock(body.signedUrl, body.settlementMs ?? 0);
+  }
+
+  async function retryVerification() {
+    if (!submittedPayment || pending) return;
+    if (!isSignedIn) {
+      router.push("/sign-in");
+      return;
+    }
+    setPending(true);
+    setError(null);
+    try {
+      await verifyPayment(submittedPayment);
+    } catch (verificationError) {
+      console.error("[sui-unlock] verification retry failed:", verificationError);
+      setError(
+        verificationError instanceof Error
+          ? verificationError.message
+          : "Testnet unlock verification failed",
+      );
+    } finally {
+      setPending(false);
+    }
+  }
 
   async function payWithSui() {
     if (!isLoaded || pending) return;
@@ -83,26 +148,15 @@ export default function SuiUnlockButton({
         );
       }
 
-      const response = await fetch("/api/sui/unlock", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          postId,
-          paymentTxDigest: result.Transaction.digest,
-          walletAddress: account.address,
-          settlementStartedAt,
-        }),
-      });
-      const body = (await response.json().catch(() => ({}))) as {
-        error?: string;
-        signedUrl?: string;
-        settlementMs?: number;
+      const payment: SuiPendingPayment = {
+        postId,
+        digest: result.Transaction.digest,
+        walletAddress: account.address,
+        settlementStartedAt,
       };
-      if (!response.ok || !body.signedUrl) {
-        throw new Error(body.error ?? "Sui testnet unlock failed");
-      }
-
-      onUnlock(body.signedUrl, body.settlementMs ?? 0);
+      savePendingSuiPayment(payment);
+      setSubmittedPayment(payment);
+      await verifyPayment(payment);
     } catch (paymentError) {
       console.error("[sui-unlock] failed:", paymentError);
       setError(
@@ -125,7 +179,7 @@ export default function SuiUnlockButton({
         <span className="h-px flex-1 bg-white/20" />
       </div>
 
-      {account ? (
+      {checkoutConfig && account ? (
         <button
           type="button"
           onClick={payWithSui}
@@ -141,13 +195,35 @@ export default function SuiUnlockButton({
           ) : (
             <Waves size={16} />
           )}
-          {pending ? "Verifying on testnet…" : `${config.amountSui} SUI`}
+          {pending ? "Verifying on testnet…" : `${checkoutConfig.amountSui} SUI`}
         </button>
-      ) : (
+      ) : checkoutConfig ? (
         <ConnectButton instance={suiDAppKit}>Connect Sui wallet</ConnectButton>
-      )}
+      ) : null}
 
       {error && <p className="text-danger max-w-[260px] text-center text-xs">{error}</p>}
+
+      {submittedPayment && (
+        <div className="flex items-center gap-3 text-xs">
+          <button
+            type="button"
+            onClick={retryVerification}
+            disabled={pending}
+            className="inline-flex items-center gap-1.5 font-semibold text-cyan-200 disabled:opacity-60"
+          >
+            <RotateCcw size={13} />
+            Retry verification
+          </button>
+          <a
+            href={`https://suiscan.xyz/testnet/tx/${submittedPayment.digest}`}
+            target="_blank"
+            rel="noreferrer"
+            className="text-muted hover:text-text inline-flex items-center gap-1"
+          >
+            View receipt <ExternalLink size={12} />
+          </a>
+        </div>
+      )}
     </div>
   );
 }
