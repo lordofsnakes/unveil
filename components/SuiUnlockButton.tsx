@@ -27,9 +27,13 @@ type CheckoutConfig = {
 
 export default function SuiUnlockButton({
   postId,
+  regionId,
+  compact = false,
   onUnlock,
 }: {
   postId: string;
+  regionId?: string;
+  compact?: boolean;
   onUnlock: (signedUrl: string, settlementMs: number) => void;
 }) {
   const router = useRouter();
@@ -40,10 +44,14 @@ export default function SuiUnlockButton({
   const [error, setError] = useState<string | null>(null);
   const [submittedPayment, setSubmittedPayment] =
     useState<SuiPendingPayment | null>(null);
+  const endpoint = regionId ? "/api/sui/unlock/region" : "/api/sui/unlock";
+  const storageKey = regionId ? `${postId}:${regionId}` : postId;
 
   useEffect(() => {
     const controller = new AbortController();
-    void fetch(`/api/sui/unlock?postId=${encodeURIComponent(postId)}`, {
+    const params = new URLSearchParams({ postId });
+    if (regionId) params.set("regionId", regionId);
+    void fetch(`${endpoint}?${params.toString()}`, {
       cache: "no-store",
       signal: controller.signal,
     })
@@ -58,21 +66,22 @@ export default function SuiUnlockButton({
         }
       });
     return () => controller.abort();
-  }, [postId]);
+  }, [endpoint, postId, regionId]);
 
   useEffect(() => {
-    setSubmittedPayment(readPendingSuiPayment(postId));
-  }, [postId]);
+    setSubmittedPayment(readPendingSuiPayment(storageKey));
+  }, [storageKey]);
 
   const checkoutConfig = config?.enabled && config.treasuryAddress ? config : null;
   if (!checkoutConfig && !submittedPayment) return null;
 
   async function verifyPayment(payment: SuiPendingPayment) {
-    const response = await fetch("/api/sui/unlock", {
+    const response = await fetch(endpoint, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({
         postId: payment.postId,
+        regionId: payment.regionId,
         paymentTxDigest: payment.digest,
         walletAddress: payment.walletAddress,
         settlementStartedAt: payment.settlementStartedAt,
@@ -90,7 +99,7 @@ export default function SuiUnlockButton({
 
     const explorerUrl =
       body.explorerUrl ?? `https://suiscan.xyz/testnet/tx/${payment.digest}`;
-    clearPendingSuiPayment(postId);
+    clearPendingSuiPayment(storageKey);
     setSubmittedPayment(null);
     saveLastSuiReceipt({ ...payment, explorerUrl, verifiedAt: Date.now() });
     onUnlock(body.signedUrl, body.settlementMs ?? 0);
@@ -150,11 +159,12 @@ export default function SuiUnlockButton({
 
       const payment: SuiPendingPayment = {
         postId,
+        regionId,
         digest: result.Transaction.digest,
         walletAddress: account.address,
         settlementStartedAt,
       };
-      savePendingSuiPayment(payment);
+      savePendingSuiPayment(storageKey, payment);
       setSubmittedPayment(payment);
       await verifyPayment(payment);
     } catch (paymentError) {
@@ -167,6 +177,35 @@ export default function SuiUnlockButton({
     } finally {
       setPending(false);
     }
+  }
+
+  if (compact) {
+    if (!account && !submittedPayment) {
+      return <ConnectButton instance={suiDAppKit}>SUI</ConnectButton>;
+    }
+    return (
+      <button
+        type="button"
+        onClick={submittedPayment ? retryVerification : payWithSui}
+        disabled={pending || (!submittedPayment && !checkoutConfig)}
+        title={error ?? "Pay with SUI on testnet"}
+        aria-label={submittedPayment ? "Retry testnet verification" : "Pay with SUI on testnet"}
+        className="flex items-center gap-1 rounded-pill border border-cyan-300/50 bg-cyan-950/80 px-2.5 py-1.5 text-[12px] font-semibold text-cyan-50 disabled:opacity-60"
+      >
+        {pending ? (
+          <span
+            aria-hidden
+            className="size-[13px] rounded-full border-2 border-cyan-100/35 border-t-cyan-50"
+            style={{ animation: "vspin 0.7s linear infinite" }}
+          />
+        ) : submittedPayment ? (
+          <RotateCcw size={12} />
+        ) : (
+          <Waves size={12} />
+        )}
+        SUI
+      </button>
+    );
   }
 
   return (

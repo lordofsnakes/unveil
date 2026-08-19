@@ -1,10 +1,11 @@
 export const SUI_RECEIPT_EVENT = "veil:sui-receipt";
 export const SUI_LAST_RECEIPT_KEY = "veil:sui-last-receipt";
 
-const pendingKey = (postId: string) => `veil:sui-pending:${postId}`;
+const pendingKey = (storageKey: string) => `veil:sui-pending:${storageKey}`;
 
 export type SuiPendingPayment = {
   postId: string;
+  regionId?: string;
   digest: string;
   walletAddress: string;
   settlementStartedAt: number;
@@ -24,16 +25,19 @@ function readStored<T>(key: string): T | null {
   }
 }
 
-export function readPendingSuiPayment(postId: string) {
-  return readStored<SuiPendingPayment>(pendingKey(postId));
+export function readPendingSuiPayment(storageKey: string) {
+  return readStored<SuiPendingPayment>(pendingKey(storageKey));
 }
 
-export function savePendingSuiPayment(payment: SuiPendingPayment) {
-  window.localStorage.setItem(pendingKey(payment.postId), JSON.stringify(payment));
+export function savePendingSuiPayment(
+  storageKey: string,
+  payment: SuiPendingPayment,
+) {
+  window.localStorage.setItem(pendingKey(storageKey), JSON.stringify(payment));
 }
 
-export function clearPendingSuiPayment(postId: string) {
-  window.localStorage.removeItem(pendingKey(postId));
+export function clearPendingSuiPayment(storageKey: string) {
+  window.localStorage.removeItem(pendingKey(storageKey));
 }
 
 export function readLastSuiReceipt() {

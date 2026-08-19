@@ -6,10 +6,15 @@ import {
   useRef,
   useState,
 } from "react";
+import dynamic from "next/dynamic";
 import { Lock } from "lucide-react";
 import { formatUsd } from "@/lib/constants";
 import { useRegionUnlock } from "./useRegionUnlock";
 import { useMediaSync } from "./useMediaSync";
+
+const SuiRegionUnlockButton = dynamic(() => import("./SuiUnlockButton"), {
+  ssr: false,
+});
 
 type Rect = { x: number; y: number; w: number; h: number }; // normalized 0..1
 type TrackPoint = { t: number; rect: Rect };
@@ -359,15 +364,13 @@ function RegionGate({
   const pending = state === "pending";
 
   return (
-    <button
-      type="button"
-      onClick={unlock}
-      disabled={pending}
-      aria-label={`Reveal this area for $${formatUsd(price)}`}
-      className="absolute inset-0 flex items-center justify-center transition-transform duration-[140ms] active:scale-[0.97]"
-    >
-      <span
-        className="bg-primary text-primary-fg relative flex items-center gap-1.5 rounded-pill px-3 py-1.5 text-[13px] font-semibold"
+    <div className="absolute inset-0 flex items-center justify-center gap-1">
+      <button
+        type="button"
+        onClick={unlock}
+        disabled={pending}
+        aria-label={`Reveal this area for $${formatUsd(price)}`}
+        className="bg-primary text-primary-fg flex items-center gap-1.5 rounded-pill px-3 py-1.5 text-[13px] font-semibold transition-transform duration-[140ms] active:scale-[0.97]"
         style={{ boxShadow: "0 6px 20px var(--primary-glow)" }}
       >
         {pending ? (
@@ -380,7 +383,13 @@ function RegionGate({
           <Lock size={13} strokeWidth={2.4} />
         )}
         <span className="tabular">${formatUsd(price)}</span>
-      </span>
-    </button>
+      </button>
+      <SuiRegionUnlockButton
+        postId={postId}
+        regionId={regionId}
+        compact
+        onUnlock={(signedUrl) => onUnlock(signedUrl)}
+      />
+    </div>
   );
 }

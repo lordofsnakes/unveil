@@ -311,6 +311,17 @@ export async function hasUnlocked(fanId: string, postId: string) {
   return !!row;
 }
 
+export async function hasUnlockedRegion(fanId: string, postRegionId: string) {
+  if (!persistUnlockOwnership()) return false;
+  const row = await getDb().query.regionUnlocks.findFirst({
+    where: and(
+      eq(regionUnlocks.fanId, fanId),
+      eq(regionUnlocks.postRegionId, postRegionId),
+    ),
+  });
+  return !!row;
+}
+
 export async function hasUsedUnlockPaymentProof(paymentTxHash: string) {
   const row = await getDb().query.loyaltyLedger.findFirst({
     where: eq(loyaltyLedger.txHash, paymentTxHash),
@@ -370,6 +381,47 @@ export async function recordUnlock(
     const [unlock] = await tx
       .insert(unlocks)
       .values({ fanId, postId, paymentTxHash, amountPaid, settlementMs })
+      .returning();
+    await tx.insert(loyaltyLedger).values({
+      userId: fanId,
+      amount: loyaltyAmount,
+      eventType: "post_unlock",
+      referenceId: unlock.id,
+      txHash: paymentTxHash,
+    });
+    return unlock;
+  });
+}
+
+export async function recordRegionUnlock(
+  fanId: string,
+  postRegionId: string,
+  paymentTxHash: string,
+  amountPaid: string,
+  settlementMs: number,
+  loyaltyAmount: string,
+) {
+  return getDb().transaction(async (tx) => {
+    if (!persistUnlockOwnership()) {
+      await tx
+        .delete(regionUnlocks)
+        .where(
+          and(
+            eq(regionUnlocks.fanId, fanId),
+            eq(regionUnlocks.postRegionId, postRegionId),
+          ),
+        );
+    }
+
+    const [unlock] = await tx
+      .insert(regionUnlocks)
+      .values({
+        fanId,
+        postRegionId,
+        paymentTxHash,
+        amountPaid,
+        settlementMs,
+      })
       .returning();
     await tx.insert(loyaltyLedger).values({
       userId: fanId,
