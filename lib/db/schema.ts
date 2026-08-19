@@ -239,7 +239,10 @@ export const loyaltyLedger = pgTable(
       .defaultNow()
       .notNull(),
   },
-  (t) => [index("loyalty_user_idx").on(t.userId)],
+  (t) => [
+    index("loyalty_user_idx").on(t.userId),
+    uniqueIndex("loyalty_tx_hash_uniq").on(t.txHash),
+  ],
 );
 
 // ── threads (DM conversations) ────────────────────────────────────────────────

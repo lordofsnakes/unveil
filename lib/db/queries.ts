@@ -319,6 +319,14 @@ export async function hasUsedUnlockPaymentProof(paymentTxHash: string) {
   return !!row;
 }
 
+export function isUnlockPaymentProofConflict(error: unknown) {
+  const databaseError = error as { code?: string; constraint?: string };
+  return (
+    databaseError?.code === "23505" &&
+    databaseError.constraint === "loyalty_tx_hash_uniq"
+  );
+}
+
 export async function getFullPostUnlockOwnership(
   fanId: string,
   postIds: string[],

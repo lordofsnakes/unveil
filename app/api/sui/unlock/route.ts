@@ -10,6 +10,7 @@ import {
   getPost,
   hasUnlocked,
   hasUsedUnlockPaymentProof,
+  isUnlockPaymentProofConflict,
   recordUnlock,
 } from "@/lib/db/queries";
 import {
@@ -135,6 +136,12 @@ export async function POST(req: NextRequest) {
       String(POINTS_PER_UNLOCK),
     );
   } catch (error) {
+    if (isUnlockPaymentProofConflict(error)) {
+      return Response.json(
+        { error: "This transaction has already been used" },
+        { status: 409 },
+      );
+    }
     const code = (error as { code?: string })?.code;
     if (code !== "23505" || !(await hasUnlocked(appUser.id, postId))) {
       throw error;
