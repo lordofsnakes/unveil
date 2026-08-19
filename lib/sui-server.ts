@@ -5,13 +5,16 @@ import {
   isValidSuiAddress,
   isValidTransactionDigest,
   normalizeSuiAddress,
-  SUI_TYPE_ARG,
 } from "@mysten/sui/utils";
+import {
+  calculateMistAmount,
+  formatMistAsSui,
+  inspectSuiPayment,
+} from "@/lib/sui-payment";
 
 const TESTNET_RPC_URL = "https://fullnode.testnet.sui.io:443";
 const ZERO = BigInt(0);
 const DEFAULT_MIST_PER_USD = BigInt(1_000_000);
-const PRICE_SCALE = BigInt(100_000_000);
 
 export const SUI_TESTNET = {
   name: "Sui Testnet",
@@ -46,30 +49,9 @@ function readMistPerUsd() {
   return BigInt(configured);
 }
 
-function priceToScaledUnits(priceUsd: string) {
-  const match = /^(\d+)(?:\.(\d{1,8}))?$/.exec(priceUsd.trim());
-  if (!match) throw new Error("Post price is not a valid decimal amount");
-  const fraction = (match[2] ?? "").padEnd(8, "0");
-  return BigInt(match[1]) * PRICE_SCALE + BigInt(fraction || "0");
-}
-
-function mistToSui(amountMist: bigint) {
-  const mistPerSui = BigInt(1_000_000_000);
-  const whole = amountMist / mistPerSui;
-  const fraction = (amountMist % mistPerSui)
-    .toString()
-    .padStart(9, "0")
-    .replace(/0+$/, "");
-  return fraction ? `${whole}.${fraction}` : whole.toString();
-}
-
 export function getSuiUnlockConfig(priceUsd: string): SuiUnlockConfig {
-  const scaledPrice = priceToScaledUnits(priceUsd);
   const mistPerUsd = readMistPerUsd();
-  const amountMist =
-    scaledPrice === ZERO
-      ? ZERO
-      : (scaledPrice * mistPerUsd + PRICE_SCALE - BigInt(1)) / PRICE_SCALE;
+  const amountMist = calculateMistAmount(priceUsd, mistPerUsd);
   const configuredTreasury = process.env.SUI_TESTNET_TREASURY_ADDRESS?.trim();
   const validTreasury =
     configuredTreasury && isValidSuiAddress(configuredTreasury)
@@ -80,7 +62,7 @@ export function getSuiUnlockConfig(priceUsd: string): SuiUnlockConfig {
     return {
       enabled: false,
       amountMist: amountMist.toString(),
-      amountSui: mistToSui(amountMist),
+      amountSui: formatMistAsSui(amountMist),
       treasuryAddress: null,
     };
   }
@@ -88,7 +70,7 @@ export function getSuiUnlockConfig(priceUsd: string): SuiUnlockConfig {
   return {
     enabled: true,
     amountMist: amountMist.toString(),
-    amountSui: mistToSui(amountMist),
+    amountSui: formatMistAsSui(amountMist),
     treasuryAddress: validTreasury,
   };
 }
@@ -141,30 +123,15 @@ export async function verifySuiTestnetPayment({
     }
 
     const transaction = result.Transaction;
-    const actualSender = transaction.transaction?.sender;
-    if (!actualSender || normalizeSuiAddress(actualSender) !== expectedSender) {
-      return { ok: false, reason: "payment sender mismatch" };
-    }
-
-    const received = (transaction.balanceChanges ?? [])
-      .filter(
-        (change) =>
-          change.coinType === SUI_TYPE_ARG &&
-          normalizeSuiAddress(change.address) === expectedRecipient &&
-          BigInt(change.amount) > ZERO,
-      )
-      .reduce((sum, change) => sum + BigInt(change.amount), ZERO);
-
-    if (received < required) {
-      return { ok: false, reason: "treasury received less SUI than required" };
-    }
-
-    return {
-      ok: true,
+    return inspectSuiPayment({
       digest: transaction.digest,
-      sender: expectedSender,
-      amountMist: received.toString(),
-    };
+      succeeded: transaction.status.success,
+      sender: transaction.transaction?.sender,
+      balanceChanges: transaction.balanceChanges ?? [],
+      expectedSender,
+      expectedRecipient,
+      minimumMist: required,
+    });
   } catch (error) {
     return {
       ok: false,
